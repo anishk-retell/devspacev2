@@ -86,11 +86,11 @@ fn entries() -> [Entry; 10] {
             theme::purple(),
         ),
         entry(
-            "ds squash <repo>",
+            "ds squash <repo|PR-URL>",
             "Squash a copy",
             "Copy retell-backend or retell-dashboard-v2 to a temporary directory without \
              node_modules, squash its branch into one commit there, and print the directory. The \
-             original is not changed.",
+             original is not changed. A GitHub PR URL fetches the PR into a fresh directory instead.",
             Color::Green,
         ),
         entry(

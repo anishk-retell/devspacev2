@@ -1,6 +1,4 @@
-//! Copy a checkout to a temporary directory and squash its branch there into a
-//! single commit. The checkout is only ever read: git runs exclusively in the
-//! copy, and none of its commands contact a remote.
+//! Squash a local checkout or GitHub pull request in a private temporary directory.
 
 use std::env;
 use std::fs::{self, DirBuilder};
@@ -32,9 +30,36 @@ const REDIRECTING_VARIABLES: [&str; 5] = [
     "GIT_NAMESPACE",
 ];
 
+#[derive(Clone, Debug)]
+pub enum Source {
+    Local(Worker),
+    PullRequest { repository: String, number: String },
+}
+
+impl std::str::FromStr for Source {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+        if let Some(worker) = Worker::ALL.into_iter().find(|w| w.repository() == value) {
+            return Ok(Self::Local(worker));
+        }
+        let url = regex::Regex::new(
+            r"^https://github\.com/([a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+)/pull/([1-9][0-9]*)(?:[/?#]|$)",
+        )
+        .unwrap();
+        let parts = url
+            .captures(value)
+            .ok_or("expected retell-backend, retell-dashboard-v2, or a GitHub pull request URL")?;
+        Ok(Self::PullRequest {
+            repository: parts[1].to_owned(),
+            number: parts[2].to_owned(),
+        })
+    }
+}
+
 /// Prints only the copy's path to stdout, so that it can be used in scripts.
-pub fn run(worker: Worker) -> u8 {
-    let error = match squash(worker) {
+pub fn run(source: Source) -> u8 {
+    let error = match squash(source) {
         Ok(copy) => {
             announce(&copy.display().to_string());
             return 0;
@@ -50,8 +75,29 @@ pub fn run(worker: Worker) -> u8 {
 }
 
 /// Returns the path of the squashed copy.
-fn squash(worker: Worker) -> Result<PathBuf> {
+fn squash(source: Source) -> Result<PathBuf> {
     signals::install()?;
+    let prefix = match &source {
+        Source::Local(worker) => worker.repository(),
+        Source::PullRequest { .. } => "ds",
+    };
+    let name = format!("{prefix}-squash-{}", Uuid::new_v4());
+    let copy = env::temp_dir().join(name);
+    // Private, because checkouts contain untracked files such as .env.
+    DirBuilder::new().mode(0o700).create(&copy)?;
+    let squashed = match source {
+        Source::Local(worker) => squash_local(worker, &copy),
+        Source::PullRequest { repository, number } => squash_pr(&copy, &repository, &number),
+    };
+    if squashed.is_err()
+        && let Err(error) = fs::remove_dir_all(&copy)
+    {
+        eprintln!("Could not remove {}: {error}", copy.display());
+    }
+    squashed.map(|()| copy)
+}
+
+fn squash_local(worker: Worker, copy: &Path) -> Result<()> {
     let checkout = Workspace::discover()?.checkout(worker);
     if !checkout.is_dir() {
         bail!(
@@ -68,18 +114,58 @@ fn squash(worker: Worker) -> Result<PathBuf> {
         );
     }
 
-    let name = format!("{}-squash-{}", worker.repository(), Uuid::new_v4());
-    let copy = env::temp_dir().join(name);
-    // Private, because checkouts contain untracked files such as .env.
-    DirBuilder::new().mode(0o700).create(&copy)?;
     eprintln!("Copying {} (without {EXCLUDED_NAME})", checkout.display());
-    let squashed = copy_directory(&checkout, &copy).and_then(|()| squash_branch(&copy));
-    if squashed.is_err()
-        && let Err(error) = fs::remove_dir_all(&copy)
-    {
-        eprintln!("Could not remove {}: {error}", copy.display());
+    copy_directory(&checkout, copy)?;
+    squash_branch(copy, BASE_BRANCH)
+}
+
+fn squash_pr(copy: &Path, repository: &str, number: &str) -> Result<()> {
+    let url = format!("https://github.com/{repository}");
+    let output = Command::new("gh")
+        .current_dir(copy)
+        .args([
+            "pr",
+            "view",
+            number,
+            "--repo",
+            &format!("github.com/{repository}"),
+            "--json",
+            "baseRefName",
+            "--jq",
+            ".baseRefName",
+        ])
+        .output()
+        .map_err(|error| Error::Failed(format!("Could not run GitHub CLI (gh): {error}")))?;
+    signals::check()?;
+    if !output.status.success() {
+        bail!(
+            "Could not read PR #{number}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
     }
-    squashed.map(|()| copy)
+    let target = String::from_utf8_lossy(&output.stdout);
+    let base = format!("refs/heads/{}", target.trim());
+    git(copy, &["init"])?;
+    git(copy, &["check-ref-format", &base])?;
+    git(copy, &["remote", "add", "origin", &format!("{url}.git")])?;
+    // GitHub exposes this ref on the base repository even for fork PRs.
+    let head = format!("refs/pull/{number}/head:refs/ds/head");
+    eprintln!("Fetching {repository}#{number}");
+    git(
+        copy,
+        &[
+            "fetch",
+            "--no-tags",
+            "origin",
+            &head,
+            &format!("{base}:refs/ds/base"),
+        ],
+    )?;
+    git(
+        copy,
+        &["checkout", "-b", &format!("pr-{number}"), "refs/ds/head"],
+    )?;
+    squash_branch(copy, "refs/ds/base")
 }
 
 /// Copies the contents of `source` into the existing directory `destination`.
@@ -119,23 +205,23 @@ fn unless_gone<T>(path: &Path, result: io::Result<T>) -> Result<Option<T>> {
     }
 }
 
-/// Replaces the commits that the current branch of `copy` adds to the default
+/// Replaces the commits that the current branch of `copy` adds to the specified
 /// branch with a single one. The index and the files are left alone, so
 /// uncommitted changes stay uncommitted.
-fn squash_branch(copy: &Path) -> Result<()> {
+fn squash_branch(copy: &Path, base_branch: &str) -> Result<()> {
     let branch = git(copy, &["rev-parse", "--abbrev-ref", "HEAD"])?;
     let head = git(copy, &["rev-parse", "HEAD"])?;
-    // After merges from the default branch, this is the latest merged commit,
+    // After merges from the base branch, this is the latest merged commit,
     // which keeps the merged changes out of the squashed commit.
-    let base = match git(copy, &["merge-base", BASE_BRANCH, "HEAD"]) {
+    let base = match git(copy, &["merge-base", base_branch, "HEAD"]) {
         Err(Error::Failed(reason)) => bail!(
-            "Could not find where {branch} left {BASE_BRANCH}: {reason} If the checkout's shallow \
+            "Could not find where {branch} left {base_branch}: {reason} If the checkout's shallow \
              history does not reach that far, run git fetch --deepen=100 in it and try again."
         ),
         base => base?,
     };
     if base == head {
-        bail!("{branch} has no commits that are not on {BASE_BRANCH}.");
+        bail!("{branch} has no commits that are not on {base_branch}.");
     }
 
     let range = format!("{base}..{head}");

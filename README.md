@@ -241,6 +241,18 @@ the subjects of the original commits. Uncommitted changes are copied but stay
 uncommitted. The command fails, and removes the copy, if the branch has no
 commits of its own.
 
+### Squash a GitHub pull request
+
+```sh
+cd "$(ds squash https://github.com/RetellAI/retell-backend/pull/5367/)"
+```
+
+This works from any directory. It requires an authenticated GitHub CLI (`gh`)
+and Git HTTPS access to the repository. Paths, queries and fragments after the
+PR number are ignored. In a fresh temporary repository, `ds` fetches the PR
+head and target branch, then creates one commit on top of their merge base.
+It leaves the result on a local `pr-5367` branch in this example. Nothing is pushed.
+
 Copies are not cleaned up by `ds`; delete them when you are done.
 
 ## Internal process communication
