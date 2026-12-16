@@ -117,8 +117,9 @@ itself down and reports the failure.
 After the coordinator exits, supervisors continue capturing all stdout/stderr in
 temporary disk-backed journals for their current lifetime. Restarting a worker
 starts a fresh journal; stopping it removes its journal. Output is not truncated
-to the dashboard's visible scrollback limit. Use `ds stop` to stop both
-supervisors and their servers.
+to the dashboard's visible scrollback limit, but a journal that passes 5 GiB is
+emptied and starts over, so reattaching replays only the output since then. Use
+`ds stop` to stop both supervisors and their servers.
 
 ### Log files
 
@@ -132,7 +133,8 @@ retell-dashboard-v2.log
 
 Output is appended as it arrives, whether or not a coordinator is attached, so
 `tail -f retell-backend.log` follows the server live. Starting or restarting a
-worker truncates its log; stopping a worker leaves the log in place.
+worker truncates its log; stopping a worker leaves the log in place. A log that
+passes 5 GiB is emptied and starts over, discarding the earlier output.
 
 ### Dependency installation
 
@@ -179,7 +181,7 @@ every selected worker's exit acknowledgment, the coordinator waits one second
 and launches their replacements through the same startup flow as `ds start`.
 
 Unselected workers keep running. The coordinator sends them `reattach`, replays
-their entire stdout/stderr history in order, and resumes live streaming into
+their journaled stdout/stderr history in order, and resumes live streaming into
 their panes. For example, `start be` replaces only the backend, but shows both
 the new backend output and the existing frontend's history and live output. The
 coordinator stays attached after the selected replacement servers are ready.

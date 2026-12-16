@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::uds::{Message, Stream};
 
+/// Size past which the journal and the plain-text log are each emptied, so that
+/// a long-lived worker cannot fill the disk.
+const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+
 /// Delivers a message to the attached coordinator; `false` if none received it.
 pub type Emit = Box<dyn Fn(&Message) -> bool + Send + Sync>;
 
@@ -19,12 +23,14 @@ pub struct OutputHistory {
 }
 
 struct State {
-    /// Every chunk recorded so far, one JSON entry per line. Disk-backed so
-    /// history is neither truncated nor held in memory, and unlinked at
-    /// creation so it disappears with the worker.
+    /// Every chunk recorded since the journal was last emptied, one JSON entry
+    /// per line. Disk-backed so history is not held in memory, emptied when it
+    /// passes [`MAX_FILE_BYTES`], and unlinked at creation so it disappears with
+    /// the worker.
     journal: File,
     /// Human-readable copy of the output for tailing and grepping. Truncated
-    /// when a new worker starts and kept after it exits for post-mortems.
+    /// when a new worker starts or it passes [`MAX_FILE_BYTES`], and kept after
+    /// the worker exits for post-mortems.
     log: File,
     next_sequence: u64,
     /// The `Reattach` request that live output is currently addressed to.
@@ -80,14 +86,13 @@ impl OutputHistory {
         state.next_sequence += 1;
         let mut line = serde_json::to_vec(&entry)?;
         line.push(b'\n');
-        state.journal.seek(SeekFrom::End(0))?;
-        state.journal.write_all(&line)?;
-        state.log.write_all(text.as_bytes())?;
+        append(&mut state.journal, &line)?;
+        append(&mut state.log, text.as_bytes())?;
         (self.emit)(&entry.into_message(state.attachment_id.clone()));
         Ok(())
     }
 
-    /// Sends the whole history under `attachment_id`, then a `Reattached`
+    /// Sends the journaled history under `attachment_id`, then a `Reattached`
     /// marker. Later output carries the same ID. Gives up quietly if the
     /// coordinator goes away mid-replay.
     pub fn replay(
@@ -123,4 +128,15 @@ impl OutputHistory {
         // A reader that panicked mid-record leaves nothing worth protecting.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Writes `bytes` at the end of `file`, first emptying it if it is over the limit.
+fn append(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+    if file.seek(SeekFrom::End(0))? > MAX_FILE_BYTES {
+        file.set_len(0)?;
+        // Truncating leaves the cursor in place; writing there would pad the
+        // file back to its old size with zeros.
+        file.rewind()?;
+    }
+    file.write_all(bytes)
 }
