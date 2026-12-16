@@ -2,6 +2,7 @@
 
 pub mod help;
 pub mod init;
+pub mod squash;
 pub mod start;
 pub mod stop;
 

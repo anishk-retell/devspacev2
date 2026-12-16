@@ -215,6 +215,34 @@ succeeds.
 Stopping does not require an AWS vault environment or NVM. If a `start`
 coordinator is still attached, exit it with Ctrl+C before running `stop`.
 
+## Squash a branch in a temporary copy
+
+```sh
+ds squash retell-backend
+ds squash retell-dashboard-v2
+```
+
+This copies the checkout, including `.git` and untracked files but without any
+`node_modules`, to a new temporary directory. There, it replaces the commits that
+the current branch adds to `origin`'s default branch with a single commit. The
+directory's path is the only thing printed to stdout, so this works too:
+
+```sh
+cd "$(ds squash retell-backend)"
+```
+
+The checkout is only read. Every git command runs in the copy, with hooks
+disabled, and none of them contact a remote. The copy keeps the `origin` remote,
+so a `git push` that you run in it goes to GitHub.
+
+The squashed commit starts from the latest default-branch commit that the branch
+contains, so changes merged from the default branch are not part of it. It lists
+the subjects of the original commits. Uncommitted changes are copied but stay
+uncommitted. The command fails, and removes the copy, if the branch has no
+commits of its own.
+
+Copies are not cleaned up by `ds`; delete them when you are done.
+
 ## Internal process communication
 
 Every endpoint owns a Unix datagram socket in the workspace's `.devspace_uds/`
@@ -254,7 +282,7 @@ on normal shutdown.
 ```text
 src/
   main.rs            command-line definition and dispatch
-  commands/          help, init, start, stop
+  commands/          help, init, squash, start, stop
   coordinator.rs     start/restart/attach/stop orchestration
   supervisor.rs      detached per-worker supervisor (hidden subcommand)
   nvm.rs             shell with a checkout's Node version and dependencies ready

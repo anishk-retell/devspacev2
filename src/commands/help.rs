@@ -24,7 +24,7 @@ struct Entry {
     color: Color,
 }
 
-fn entries() -> [Entry; 9] {
+fn entries() -> [Entry; 10] {
     let entry = |command, label, description, color| Entry {
         command,
         label,
@@ -84,6 +84,14 @@ fn entries() -> [Entry; 9] {
             "Stop only backend. Use fe / frontend for frontend, all for both, or combine targets: \
              stop be fe.",
             theme::purple(),
+        ),
+        entry(
+            "ds squash <repo>",
+            "Squash a copy",
+            "Copy retell-backend or retell-dashboard-v2 to a temporary directory without \
+             node_modules, squash its branch into one commit there, and print the directory. The \
+             original is not changed.",
+            Color::Green,
         ),
         entry(
             "ds help",

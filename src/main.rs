@@ -65,6 +65,12 @@ enum Command {
         )]
         workers: Vec<String>,
     },
+    /// Copy a repository to a temporary directory, squash its branch into one commit there, and print the directory
+    Squash {
+        /// Repository to copy; it is not changed itself
+        #[arg(value_name = "REPOSITORY", value_parser = workers::repository_parser())]
+        repository: Worker,
+    },
     /// Supervise one development server; launched by `start`
     #[command(name = supervisor::SUBCOMMAND, hide = true)]
     Supervise { root: PathBuf, worker: Worker },
@@ -80,6 +86,7 @@ fn main() -> ExitCode {
         Command::Start { workers } => commands::start::run(start_request(&workers)),
         Command::Stop { workers } if workers.is_empty() => commands::stop::run(&Worker::ALL),
         Command::Stop { workers } => commands::stop::run(&workers::select(&workers)),
+        Command::Squash { repository } => commands::squash::run(repository),
         Command::Supervise { root, worker } => supervise(root, worker),
         Command::EnsureDependencies => dependencies::run(),
     };

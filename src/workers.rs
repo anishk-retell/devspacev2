@@ -3,6 +3,7 @@
 use std::fmt;
 
 use clap::ValueEnum;
+use clap::builder::{PossibleValuesParser, TypedValueParser};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ValueEnum)]
 pub enum Worker {
@@ -47,6 +48,16 @@ const TARGETS: [(&str, &[Worker]); 5] = [
 
 pub fn target_names() -> impl Iterator<Item = &'static str> {
     TARGETS.iter().map(|(name, _)| *name)
+}
+
+/// Accepts a repository name on the command line and turns it into its worker.
+pub fn repository_parser() -> impl TypedValueParser<Value = Worker> {
+    PossibleValuesParser::new(Worker::ALL.map(Worker::repository)).map(|name| {
+        Worker::ALL
+            .into_iter()
+            .find(|worker| worker.repository() == name)
+            .expect("only repository names are possible values")
+    })
 }
 
 /// Expands target aliases into workers, deduplicated in first-mention order.
