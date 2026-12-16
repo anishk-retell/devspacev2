@@ -1,20 +1,17 @@
 //! Internal detached supervisor for one npm development server.
 
-use std::env;
 use std::io::{self, Read};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
 
-use nix::sys::signal::Signal;
 use regex::Regex;
 use signal_hook::consts::{SIGINT, SIGTERM};
 
-use crate::dependencies;
 use crate::error::Result;
+use crate::nvm;
 use crate::output_history::OutputHistory;
 use crate::process;
 use crate::uds::{Endpoint, Envelope, Message, MessageSocket, Stream};
@@ -24,14 +21,8 @@ use crate::workspace::Workspace;
 /// Hidden subcommand under which the coordinator launches a supervisor.
 pub const SUBCOMMAND: &str = "__supervise";
 
-/// Runs under `bash -c` from the checkout, with `$1` set to this executable
-/// and `$2` to its dependency-check subcommand.
-const LAUNCH_SCRIPT: &str = r#"set -e
-source "$NVM_DIR/nvm.sh" --no-use
-nvm use
-"$1" "$2"
-exec npm run dev
-"#;
+/// Run from the checkout once its Node version and dependencies are in place.
+const SERVER_COMMAND: &str = "exec npm run dev";
 
 /// Small enough that a chunk still fits in one datagram after JSON escaping.
 const CHUNK_BYTES: usize = 256;
@@ -118,14 +109,8 @@ struct Supervisor {
 
 impl Supervisor {
     fn run(&mut self, checkout: &Path) -> Result<i32> {
-        let mut command = Command::new("bash");
+        let mut command = nvm::prepared_shell(self.worker, checkout, SERVER_COMMAND)?;
         command
-            .arg("-c")
-            .arg(LAUNCH_SCRIPT)
-            .arg(self.worker.name())
-            .arg(env::current_exe()?)
-            .arg(dependencies::SUBCOMMAND)
-            .current_dir(checkout)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -151,7 +136,7 @@ impl Supervisor {
             if exit_code.is_some() || self.failed.load(Ordering::SeqCst) {
                 // Deliver final output before reporting an exit.
                 if exit_code.is_some() {
-                    self.wait_for_forwarders();
+                    process::wait_for_readers(&self.forwarders);
                 }
                 let code = exit_code.map_or_else(|| "unknown".to_owned(), |code| code.to_string());
                 let text = format!("Dev server exited or crashed (exit code {code}).");
@@ -205,25 +190,14 @@ impl Supervisor {
         }));
     }
 
-    /// Gives each forwarder a second to drain its pipe. One that is still
-    /// blocked (a stray process holding the pipe open) is abandoned.
-    fn wait_for_forwarders(&self) {
-        for forwarder in &self.forwarders {
-            let deadline = Instant::now() + Duration::from_secs(1);
-            while !forwarder.is_finished() && Instant::now() < deadline {
-                thread::sleep(Duration::from_millis(10));
-            }
-        }
-    }
-
     fn shut_down(mut self) {
         // Cancellation unblocks log senders even if the coordinator is stalled.
         self.stopped.store(true, Ordering::SeqCst);
         // Keep the endpoint lock until the entire server tree has stopped.
         if let Some(server) = &mut self.server {
-            stop_server(server);
+            process::stop_tree(server);
         }
-        self.wait_for_forwarders();
+        process::wait_for_readers(&self.forwarders);
         if let (Some(request_id), Some(server)) = (self.stop_request.take(), &self.server) {
             // This acknowledgment is sent only after npm/Node and their process
             // group have been terminated. Then the supervisor exits.
@@ -237,15 +211,6 @@ impl Supervisor {
         }
         self.bus.close();
     }
-}
-
-fn stop_server(server: &mut Child) {
-    process::signal_group(server.id(), Signal::SIGTERM);
-    // A timeout and a failed wait are handled the same way: by the SIGKILL below.
-    let _ = process::wait_until(server, Instant::now() + Duration::from_secs(5));
-    // Also remove grandchildren left behind after npm itself has exited.
-    process::signal_group(server.id(), Signal::SIGKILL);
-    let _ = server.wait();
 }
 
 /// Records `pipe` chunk by chunk until it closes, watching complete lines for

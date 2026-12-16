@@ -15,7 +15,7 @@ const COMMAND_COLUMNS_WIDTH: u16 = 76;
 /// Narrowest guide that shows the alias and control panels side by side.
 const SIDE_BY_SIDE_WIDTH: u16 = 96;
 /// Width of the command column, including the gap after it.
-const COMMAND_COLUMN: usize = 26;
+const COMMAND_COLUMN: usize = 20;
 
 struct Entry {
     command: &'static str,
@@ -33,60 +33,60 @@ fn entries() -> [Entry; 9] {
     };
     [
         entry(
-            "devspace init",
+            "ds init",
             "Set up",
-            "Run in an empty directory. Clone both repos with 20 commits of history, write \
-             CLAUDE.md and AGENTS.md, and create .devspace_uds/.",
+            "Run in an empty directory. Clone both repos with 20 commits of history and run npm \
+             ci in each, in parallel. Write CLAUDE.md and AGENTS.md, and create .devspace_uds/.",
             Color::Cyan,
         ),
         entry(
-            "devspace start",
+            "ds start",
             "Start / attach",
             "Start missing workers. Reattach to running workers and replay their logs without \
              restarting them.",
             Color::Green,
         ),
         entry(
-            "devspace start none",
+            "ds start none",
             "View logs",
             "Replay and stream existing workers only. Never start servers; stopped workers show \
              Not running.",
             Color::Cyan,
         ),
         entry(
-            "devspace start be",
+            "ds start be",
             "Restart backend",
             "Restart only the backend; keep the frontend running and show both log panes.",
             theme::purple(),
         ),
         entry(
-            "devspace start fe",
+            "ds start fe",
             "Restart frontend",
             "Restart only the frontend; keep the backend running and show both log panes.",
             theme::blue(),
         ),
         entry(
-            "devspace start all",
+            "ds start all",
             "Restart both",
             "Restart both workers. Stopped targets are simply started.",
             Color::Yellow,
         ),
         entry(
-            "devspace stop",
+            "ds stop",
             "Shut down",
             "Stop all running workers and their Node/npm processes. Safe to repeat when none are \
              running.",
             Color::Red,
         ),
         entry(
-            "devspace stop be",
+            "ds stop be",
             "Stop selected",
             "Stop only backend. Use fe / frontend for frontend, all for both, or combine targets: \
              stop be fe.",
             theme::purple(),
         ),
         entry(
-            "devspace help",
+            "ds help",
             "Command guide",
             "Show this guide. No AWS environment or running workers required.",
             Color::Cyan,
@@ -118,7 +118,7 @@ fn guide() -> Page {
         page.panel(&controls());
     }
     page.panel(&first_run());
-    let pointers = "Read more: README.md  ·  Argument reference: devspace start --help";
+    let pointers = "Read more: README.md  ·  Argument reference: ds start --help";
     page.line(&Line::from(pointers).dim());
     page
 }
@@ -177,8 +177,8 @@ fn aliases() -> Panel {
         described("all".fg(Color::Yellow).bold(), "  Both workers"),
         Line::default(),
         described(
-            "devspace start be fe".bold(),
-            " and devspace stop be fe accept multiple targets.",
+            "ds start be fe".bold(),
+            " and ds stop be fe accept multiple targets.",
         ),
         described(
             "none".fg(Color::Cyan).bold(),
@@ -198,11 +198,11 @@ fn controls() -> Panel {
             "  Detach the dashboard; workers keep running.",
         ),
         described(
-            "devspace start none".fg(Color::Green).bold(),
+            "ds start none".fg(Color::Green).bold(),
             "  View existing workers in both log panes.",
         ),
         described(
-            "devspace stop".fg(Color::Red).bold(),
+            "ds stop".fg(Color::Red).bold(),
             "  Stop all workers and servers.",
         ),
         Line::default(),
@@ -221,18 +221,18 @@ fn first_run() -> Panel {
     let step = |name: &'static str| name.fg(Color::Cyan).bold();
     let body = vec![
         described(
-            step("1  Initialize"),
-            "  Run devspace init in an empty directory, with Git access to the private RetellAI \
-             repos.",
+            step("1  Prepare"),
+            "  Set up Git access to the private RetellAI repos; install NVM and each repo's .nvmrc \
+             Node version.",
         ),
         described(
-            step("2  Prepare"),
-            "  Enter your AWS vault environment; install NVM and each repo's .nvmrc Node version.",
+            step("2  Initialize"),
+            "  Run ds init in an empty directory.",
         ),
         described(
             step("3  Start"),
-            "  Run devspace start. Dependencies install only when needed; both servers use npm \
-             run dev.",
+            "  Run ds start in your AWS vault environment. Dependencies reinstall only when \
+             needed; both servers use npm run dev.",
         ),
     ];
     panel()

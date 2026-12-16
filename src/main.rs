@@ -1,9 +1,11 @@
-//! `devspace`: scaffolding for running the Retell backend and dashboard locally.
+//! `ds`, the devspace command: scaffolding for running the Retell backend and
+//! dashboard locally.
 
 mod commands;
 mod coordinator;
 mod dependencies;
 mod error;
+mod nvm;
 mod output_history;
 mod process;
 mod signals;
@@ -29,7 +31,7 @@ const ATTACH_ONLY: &str = "none";
 
 #[derive(Parser)]
 #[command(
-    name = "devspace",
+    name = "ds",
     version,
     about = "Local Retell development workspace: backend + dashboard",
     disable_help_subcommand = true
@@ -43,7 +45,7 @@ struct Cli {
 enum Command {
     /// Show the command guide
     Help,
-    /// Set up the current, empty directory: clone both repositories and write CLAUDE.md and AGENTS.md
+    /// Set up the current, empty directory: clone both repositories, install their dependencies, and write CLAUDE.md and AGENTS.md
     Init,
     /// Start missing workers, restart selected workers, or attach with none
     Start {
@@ -66,7 +68,7 @@ enum Command {
     /// Supervise one development server; launched by `start`
     #[command(name = supervisor::SUBCOMMAND, hide = true)]
     Supervise { root: PathBuf, worker: Worker },
-    /// Install a checkout's dependencies if they are stale; launched by the supervisor
+    /// Install a checkout's dependencies if they are stale; launched by `init` and the supervisor
     #[command(name = dependencies::SUBCOMMAND, hide = true)]
     EnsureDependencies,
 }

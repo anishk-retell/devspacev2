@@ -7,7 +7,7 @@ pub mod stop;
 
 use std::io::{self, Write};
 
-/// Prints a closing remark to stdout, which may already be a closed pipe.
+/// Prints a message to stdout, which may already be a closed pipe.
 fn announce(message: &str) {
     let _ = writeln!(io::stdout(), "{message}");
 }

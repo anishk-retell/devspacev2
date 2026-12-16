@@ -10,27 +10,30 @@ servers behind a terminal dashboard.
 cargo install --path .
 ```
 
-This installs a single `devspace` binary. It requires macOS or Linux, Git, NVM,
-and `bash`.
+This installs a single `ds` binary. It requires macOS or Linux, Git, NVM, and
+`bash`.
 
 ## Command guide
 
-Run `devspace help` (or just `devspace`) for a guide to every command, worker
-aliases, setup requirements, and terminal controls. `devspace start --help` and
-`devspace stop --help` show the argument reference.
+Run `ds help` (or just `ds`) for a guide to every command, worker
+aliases, setup requirements, and terminal controls. `ds start --help` and
+`ds stop --help` show the argument reference.
 
 ## Initialize a workspace
 
-Configure Git authentication with access to the private RetellAI repositories.
-Then, in a new **empty** directory:
+Configure Git authentication with access to the private RetellAI repositories,
+and install NVM and the Node version in each repository's `.nvmrc`. Then, in a
+new **empty** directory:
 
 ```sh
 mkdir retell && cd retell
-devspace init
+ds init
 ```
 
-`init` shallow-clones each repository with `git clone --depth 20` (the latest 20
-commits of the default branch), writes a guide for coding agents, and creates
+`init` sets up both repositories in parallel. For each one, it makes a shallow
+clone with `git clone --depth 20` (the latest 20 commits of the default branch),
+then runs `nvm use` and `npm ci` in the checkout. Output lines are labeled
+`backend |` or `frontend |`. It then writes a guide for coding agents and creates
 `.devspace_uds/` for local process communication:
 
 ```text
@@ -45,20 +48,22 @@ retell/
 `CLAUDE.md` and `AGENTS.md` have the same content, from
 `assets/workspace_agents.md` in this repository.
 
-`init` refuses to run in a directory that is not empty. If it fails partway
-(for example, when a clone is denied), it removes what it created, so it can be
-rerun in the same directory.
+`init` refuses to run in a directory that is not empty. If either repository
+fails (for example, when a clone is denied or its Node version is not installed)
+or you press Ctrl+C, it stops the other one and removes what it created, so it
+can be rerun in the same directory. Git cannot prompt for credentials during
+`init`; a clone that needs them fails instead.
 
 Every other command finds the workspace by looking for `.devspace_uds/` in the
 current directory and its parents, so they also work from inside a checkout.
 
 ## Start the development servers
 
-With NVM installed and the Node versions specified by each repository's `.nvmrc`
-already available (`nvm install` in each checkout if needed), run:
+With the Node version in each repository's `.nvmrc` installed (run `nvm install`
+in a checkout after its `.nvmrc` changes), run:
 
 ```sh
-devspace start
+ds start
 ```
 
 Run this inside your AWS vault environment. The command requires at least one
@@ -103,7 +108,7 @@ still compile individual pages on demand. Startup fails after ten minutes
 without both readiness signals. If startup fails, the coordinator stops the
 processes it launched. Pressing Ctrl+C exits only the coordinator and leaves the
 workers and their Node/npm processes running, even while waiting for readiness.
-Run `devspace start` again to reattach and start any missing workers. Pass
+Run `ds start` again to reattach and start any missing workers. Pass
 worker arguments to restart specific workers instead.
 
 A worker whose server exits, or prints nodemon's `app crashed` banner, shuts
@@ -112,7 +117,7 @@ itself down and reports the failure.
 After the coordinator exits, supervisors continue capturing all stdout/stderr in
 temporary disk-backed journals for their current lifetime. Restarting a worker
 starts a fresh journal; stopping it removes its journal. Output is not truncated
-to the dashboard's visible scrollback limit. Use `devspace stop` to stop both
+to the dashboard's visible scrollback limit. Use `ds stop` to stop both
 supervisors and their servers.
 
 ### Log files
@@ -131,21 +136,21 @@ worker truncates its log; stopping a worker leaves the log in place.
 
 ### Dependency installation
 
-Dependency installation is cached separately for each checkout. The first start
-runs `npm ci` once to record a successful installation. Later starts skip it
-when `node_modules` and its success marker exist and the package files,
-lockfiles, project/user `.npmrc`, Node/npm versions, and npm environment
-settings match. Changes to npm's installed lockfile also trigger a fresh
-installation. Ordinary application source edits do not trigger installation.
-Failed or interrupted installs are retried on the next start.
+Dependency installation is cached separately for each checkout. `init` runs
+`npm ci` once and records the successful installation. Starts skip it when
+`node_modules` and its success marker exist and the package files, lockfiles,
+project/user `.npmrc`, Node/npm versions, and npm environment settings match.
+Changes to npm's installed lockfile also trigger a fresh installation. Ordinary
+application source edits do not trigger installation. Failed or interrupted
+installs are retried on the next start.
 
 To force a clean install, delete `.chat-escalation-install.json` inside the
-relevant checkout's `node_modules`, then run `devspace start` again.
+relevant checkout's `node_modules`, then run `ds start` again.
 
 ## View logs without starting servers
 
 ```sh
-devspace start none
+ds start none
 ```
 
 This replays stdout/stderr history and streams live output from existing
@@ -160,10 +165,10 @@ targets.
 Pass one or more worker arguments to `start` inside your AWS vault environment:
 
 ```sh
-devspace start be        # or backend
-devspace start fe        # or frontend
-devspace start all
-devspace start be fe     # multiple targets are supported
+ds start be        # or backend
+ds start fe        # or frontend
+ds start all
+ds start be fe     # multiple targets are supported
 ```
 
 Explicit targets request a restart. The coordinator sends each selected running
@@ -171,8 +176,7 @@ worker a `stop` message. Each worker kills its Node/npm process group, replies
 with an `exited` message, and exits itself. A selected worker that is already
 stopped is simply started. Repeated aliases are deduplicated. After receiving
 every selected worker's exit acknowledgment, the coordinator waits one second
-and launches their replacements through the same startup flow as
-`devspace start`.
+and launches their replacements through the same startup flow as `ds start`.
 
 Unselected workers keep running. The coordinator sends them `reattach`, replays
 their entire stdout/stderr history in order, and resumes live streaming into
@@ -192,11 +196,11 @@ not yet been started.
 ## Stop development servers
 
 ```sh
-devspace stop            # all workers (default)
-devspace stop be         # or backend
-devspace stop fe         # or frontend
-devspace stop all
-devspace stop be fe      # multiple targets; repeated aliases are deduplicated
+ds stop            # all workers (default)
+ds stop be         # or backend
+ds stop fe         # or frontend
+ds stop all
+ds stop be fe      # multiple targets; repeated aliases are deduplicated
 ```
 
 This sends a shutdown request to the selected running workers in this workspace.
@@ -251,6 +255,7 @@ src/
   commands/          help, init, start, stop
   coordinator.rs     start/restart/attach/stop orchestration
   supervisor.rs      detached per-worker supervisor (hidden subcommand)
+  nvm.rs             shell with a checkout's Node version and dependencies ready
   dependencies.rs    cached `npm ci` (hidden subcommand)
   output_history.rs  output journal, log file, and replay
   uds.rs             message types and the socket mailbox

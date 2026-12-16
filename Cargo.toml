@@ -5,7 +5,7 @@ edition = "2024"
 description = "Scaffolding for running the Retell backend and dashboard locally"
 
 [[bin]]
-name = "devspace"
+name = "ds"
 path = "src/main.rs"
 
 [dependencies]

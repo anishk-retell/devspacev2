@@ -1,9 +1,9 @@
-//! Process and process-group helpers shared by the coordinator and supervisors.
+//! Process and process-group helpers shared by init, the coordinator, and supervisors.
 
 use std::io;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::{self, Signal};
@@ -35,6 +35,29 @@ pub fn terminate(child: &Child) {
 pub fn signal_group(leader: u32, signal: Signal) {
     // The only possible failure is that the group is already gone.
     let _ = signal::killpg(pid(leader), signal);
+}
+
+/// Stops `leader`, spawned with [`new_session`], and everything it started:
+/// SIGTERM first, then SIGKILL for whatever is left after five seconds.
+pub fn stop_tree(leader: &mut Child) {
+    signal_group(leader.id(), Signal::SIGTERM);
+    // A timeout and a failed wait are handled the same way: by the SIGKILL below.
+    let _ = wait_until(leader, Instant::now() + Duration::from_secs(5));
+    // Also remove grandchildren left behind after npm itself has exited.
+    signal_group(leader.id(), Signal::SIGKILL);
+    let _ = leader.wait();
+}
+
+/// Gives each thread reading an exited process's output a second to drain its
+/// pipe. One that is still blocked (a stray process holding the pipe open) is
+/// abandoned.
+pub fn wait_for_readers(readers: &[JoinHandle<()>]) {
+    for reader in readers {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !reader.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 /// Waits for `child` to exit, giving up at `deadline`.

@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-/// Hidden subcommand the supervisor's launch script runs from a checkout,
-/// after `nvm use` has selected that checkout's Node version.
+/// Hidden subcommand that `nvm::prepared_shell` runs from a checkout, after
+/// `nvm use` has selected that checkout's Node version.
 pub const SUBCOMMAND: &str = "__ensure-dependencies";
 
 /// Deleting this file from a checkout's `node_modules` forces a clean install.

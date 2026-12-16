@@ -1,4 +1,4 @@
-//! Locates the workspace created by `devspace init` and the files inside it.
+//! Locates the workspace created by `ds init` and the files inside it.
 
 use std::env;
 use std::fs::DirBuilder;
@@ -34,7 +34,7 @@ impl Workspace {
             Some(root) => Ok(Self::at(root.to_path_buf())),
             None => bail!(
                 "No devspace workspace (a directory containing {SOCKET_DIRECTORY}/) found at or \
-                 above {}. Run devspace init in an empty directory first.",
+                 above {}. Run ds init in an empty directory first.",
                 current.display()
             ),
         }

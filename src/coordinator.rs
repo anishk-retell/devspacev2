@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::env;
 use std::io::{self, Write};
-use std::path::{self, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,7 @@ use nix::sys::signal::Signal;
 use uuid::Uuid;
 
 use crate::error::{Error, Result, bail};
+use crate::nvm;
 use crate::process;
 use crate::signals;
 use crate::supervisor;
@@ -283,29 +284,12 @@ fn launch_requirements(workspace: &Workspace, targets: &[Worker]) -> Result<Path
         let checkout = workspace.checkout(worker);
         if !checkout.is_dir() {
             bail!(
-                "Missing checkout: {}. Run devspace init first.",
+                "Missing checkout: {}. Run ds init first.",
                 checkout.display()
             );
         }
     }
-    let configured = env::var_os("NVM_DIR")
-        .filter(|directory| !directory.is_empty())
-        .map(PathBuf::from);
-    let nvm_directory = match configured {
-        Some(directory) => directory,
-        None => env::home_dir().unwrap_or_default().join(".nvm"),
-    };
-    let nvm_directory = nvm_directory
-        .canonicalize()
-        .or_else(|_| path::absolute(&nvm_directory))?;
-    let script = nvm_directory.join("nvm.sh");
-    if !script.is_file() {
-        bail!(
-            "NVM was not found at {}. Install NVM or set NVM_DIR.",
-            script.display()
-        );
-    }
-    Ok(nvm_directory)
+    nvm::locate()
 }
 
 fn spawn_supervisor(workspace: &Workspace, worker: Worker, nvm_directory: &Path) -> Result<Child> {
