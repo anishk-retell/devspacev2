@@ -65,7 +65,9 @@ enum Command {
         )]
         workers: Vec<String>,
     },
-    /// Squash a local branch or GitHub pull request into one commit and print the temporary directory
+    /// Delete all temporary copies created by ds squash, including local edits
+    Clean,
+    /// Leave local branch or GitHub PR changes unstaged in a temporary copy and print its path
     Squash {
         #[arg(value_name = "REPOSITORY_OR_PR_URL")]
         source: commands::squash::Source,
@@ -85,6 +87,7 @@ fn main() -> ExitCode {
         Command::Start { workers } => commands::start::run(start_request(&workers)),
         Command::Stop { workers } if workers.is_empty() => commands::stop::run(&Worker::ALL),
         Command::Stop { workers } => commands::stop::run(&workers::select(&workers)),
+        Command::Clean => commands::squash::clean(),
         Command::Squash { source } => commands::squash::run(source),
         Command::Supervise { root, worker } => supervise(root, worker),
         Command::EnsureDependencies => dependencies::run(),

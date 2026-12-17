@@ -222,24 +222,24 @@ ds squash retell-backend
 ds squash retell-dashboard-v2
 ```
 
-This copies the checkout, including `.git` and untracked files but without any
-`node_modules`, to a new temporary directory. There, it replaces the commits that
-the current branch adds to `origin`'s default branch with a single commit. The
-directory's path is the only thing printed to stdout, so this works too:
+`ds squash` copies the checkout, including `.git` and untracked files, to a
+private temporary directory. It skips `node_modules` at every level. Only the
+directory path goes to stdout, so you can enter the copy directly.
 
 ```sh
 cd "$(ds squash retell-backend)"
 ```
 
-The checkout is only read. Every git command runs in the copy, with hooks
-disabled, and none of them contact a remote. The copy keeps the `origin` remote,
-so a `git push` that you run in it goes to GitHub.
+Every Git command runs in the copy with hooks disabled. The original checkout
+stays untouched. Using the last fetched `origin/HEAD`, `ds` finds the merge base
+of the current branch and the default branch, then removes all remotes from
+the copy. This requires no network access. If the branch has no commits of its
+own, the command fails and removes the copy.
 
-The squashed commit starts from the latest default-branch commit that the branch
-contains, so changes merged from the default branch are not part of it. It lists
-the subjects of the original commits. Uncommitted changes are copied but stay
-uncommitted. The command fails, and removes the copy, if the branch has no
-commits of its own.
+`ds` squashes the branch commits into one commit, then runs a mixed reset to
+the merge base. The working files keep the branch changes and any local edits.
+Nothing is staged, and newly added files appear as untracked. Immediately
+afterward, `git show ORIG_HEAD` shows the squash commit without the local edits.
 
 ### Squash a GitHub pull request
 
@@ -250,10 +250,14 @@ cd "$(ds squash https://github.com/RetellAI/retell-backend/pull/5367/)"
 This works from any directory. It requires an authenticated GitHub CLI (`gh`)
 and Git HTTPS access to the repository. Paths, queries and fragments after the
 PR number are ignored. In a fresh temporary repository, `ds` fetches the PR
-head and target branch, then creates one commit on top of their merge base.
-It leaves the result on a local `pr-5367` branch in this example. Nothing is pushed.
+head and target branch directly by URL without adding a remote. It performs
+the same squash and mixed reset using their merge base. In this example,
+`pr-5367` points to the merge base and the PR changes are unstaged.
 
-Copies are not cleaned up by `ds`; delete them when you are done.
+Run `ds clean` to delete all local and pull request copies created by
+`ds squash` in the current system temporary directory. This permanently removes
+any edits inside those copies without prompting. Finish any running squashes
+and leave the copies before cleaning.
 
 ## Internal process communication
 

@@ -24,7 +24,7 @@ struct Entry {
     color: Color,
 }
 
-fn entries() -> [Entry; 10] {
+fn entries() -> [Entry; 11] {
     let entry = |command, label, description, color| Entry {
         command,
         label,
@@ -88,9 +88,14 @@ fn entries() -> [Entry; 10] {
         entry(
             "ds squash <repo|PR-URL>",
             "Squash a copy",
-            "Copy retell-backend or retell-dashboard-v2 to a temporary directory without \
-             node_modules, squash its branch into one commit there, and print the directory. The \
-             original is not changed. A GitHub PR URL fetches the PR into a fresh directory instead.",
+            "Copy retell-backend or retell-dashboard-v2 without node_modules, or fetch a GitHub PR. \
+             Leave the changes unstaged in a temporary directory with no remotes and print its path.",
+            Color::Green,
+        ),
+        entry(
+            "ds clean",
+            "Delete squashed copies",
+            "Delete all local and PR copies created by ds squash in the temporary directory, including any edits.",
             Color::Green,
         ),
         entry(
