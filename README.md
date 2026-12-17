@@ -102,12 +102,13 @@ are ready, it stays attached and continues streaming output until you press
 Ctrl+C. Both supervisors and their servers remain running after you detach the
 coordinator.
 
-Readiness uses `StripeClientV2: init complete` for the backend and `Ready in ...`
+Readiness uses `Listening on <port>` for the backend and `Ready in ...`
 for Next.js. The UI treats these log messages as readiness signals. Next.js will
-still compile individual pages on demand. Startup fails after ten minutes
-without both readiness signals. If startup fails, the coordinator stops the
-processes it launched. Pressing Ctrl+C exits only the coordinator and leaves the
-workers and their Node/npm processes running, even while waiting for readiness.
+still compile individual pages on demand. There is no startup time limit: the
+coordinator waits for both readiness signals for as long as the servers keep
+running. If startup fails, the coordinator stops the processes it launched.
+Pressing Ctrl+C exits only the coordinator and leaves the workers and their
+Node/npm processes running, even while waiting for readiness.
 Run `ds start` again to reattach and start any missing workers. Pass
 worker arguments to restart specific workers instead.
 

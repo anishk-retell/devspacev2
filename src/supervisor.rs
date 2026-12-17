@@ -29,10 +29,13 @@ const CHUNK_BYTES: usize = 256;
 /// How much of an unterminated line is kept while looking for banners.
 const MAX_PENDING_CHARS: usize = 4096;
 const CRASH_BANNER: &str = "[nodemon] app crashed";
-const BACKEND_READY_BANNER: &str = "StripeClientV2: init complete";
 
 static ANSI_ESCAPE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]").expect("valid pattern"));
+/// Logged by `Server.listen()`, which the backend calls once `initialize()`
+/// has finished, after its logger's timestamp and level prefix.
+static BACKEND_READY_BANNER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bListening on \d+$").expect("valid pattern"));
 static NEXT_READY_BANNER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:[✓✔]\s*)?Ready in \d+(?:\.\d+)?\s*(?:ms|s)$").expect("valid pattern")
 });
@@ -265,7 +268,7 @@ fn is_ready(worker: Worker, line: &str) -> bool {
     let line = ANSI_ESCAPE.replace_all(line, "");
     let line = line.trim();
     match worker {
-        Worker::Backend => line.contains(BACKEND_READY_BANNER),
+        Worker::Backend => BACKEND_READY_BANNER.is_match(line),
         Worker::Frontend => NEXT_READY_BANNER.is_match(line),
     }
 }

@@ -21,7 +21,8 @@ use crate::ui::{Action, TerminalUi, WorkerState};
 use crate::workers::{self, Worker};
 use crate::workspace::Workspace;
 
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(600);
+/// How long reattaching waits for running workers to finish replaying their history.
+const REATTACH_TIMEOUT: Duration = Duration::from_secs(600);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a failed startup waits for its supervisors to clean up after SIGTERM.
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(8);
@@ -146,7 +147,7 @@ impl Launch {
         if restart {
             stop_for_restart(bus, workspace, &targets, ui)?;
         }
-        let attachments = reattach_workers(bus, workspace, &targets, ui, STARTUP_TIMEOUT)?;
+        let attachments = reattach_workers(bus, workspace, &targets, ui, REATTACH_TIMEOUT)?;
         for &worker in &targets {
             ui.state(worker, WorkerState::Starting, None);
             let repository = worker.repository();
@@ -157,7 +158,6 @@ impl Launch {
         }
 
         let mut ready = HashSet::new();
-        let deadline = Instant::now() + STARTUP_TIMEOUT;
         loop {
             if let Some((worker, message)) = poll(bus)? {
                 if let Some(attachment_id) = attachments.get(&worker) {
@@ -184,18 +184,6 @@ impl Launch {
                 ui.notice(&format!(
                     "{status} Streaming output; press Ctrl+C to detach."
                 ))?;
-            }
-            if !self.startup_complete && Instant::now() >= deadline {
-                let waiting: Vec<_> = targets
-                    .iter()
-                    .copied()
-                    .filter(|worker| !ready.contains(worker))
-                    .collect();
-                bail!(
-                    "Timed out after {}s waiting for: {}.",
-                    STARTUP_TIMEOUT.as_secs(),
-                    workers::names(&waiting)
-                );
             }
         }
     }
